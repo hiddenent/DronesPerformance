@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen3-TTS MP3 변환기</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1d2230; --muted: #667085; --line: #e3e6eb;
+    --accent: #5b4bff; --accent-ink: #ffffff; --accent-soft: #eeecff;
+    --ok: #12805c; --warn: #b54708; --err: #c4320a; --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12141a; --card: #1b1e27; --ink: #e8eaf0; --muted: #9aa2b1; --line: #2c3140;
+      --accent: #8b7fff; --accent-ink: #11131a; --accent-soft: #262344;
+      --ok: #4ccf9c; --warn: #f0a35e; --err: #ff7a59;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.55 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
+  header { max-width: 1180px; margin: 0 auto; padding: 28px 20px 8px; display: flex; gap: 16px;
+           align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  .badge { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line);
+           background: var(--card); color: var(--muted); white-space: nowrap; }
+  .badge.on { color: var(--ok); border-color: currentColor; }
+  main { max-width: 1180px; margin: 0 auto; padding: 12px 20px 40px; display: grid;
+         grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: 18px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .card + .card { margin-top: 18px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .step { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+          background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  input[type=text], input[type=password], input[type=number], input[type=url], select, textarea {
+    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
+    background: transparent; color: var(--ink); font: inherit; }
+  select option { background: var(--card); color: var(--ink); }
+  textarea { min-height: 340px; resize: vertical; line-height: 1.7; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 12px; }
+  .inline { display: flex; gap: 8px; align-items: center; }
+  .inline > input { flex: 1; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ink); font-size: 14px; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .hint code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+  button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
+           color: var(--ink); padding: 8px 14px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.small { padding: 4px 9px; font-size: 13px; }
+  .drop { margin-top: 12px; border: 1.5px dashed var(--line); border-radius: 10px; padding: 14px;
+          text-align: center; color: var(--muted); font-size: 14px; cursor: pointer; transition: .15s; }
+  .drop.over, .drop:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .meta { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .actions .primary { flex: 1; padding: 12px; font-size: 16px; }
+  .progress { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 14px; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+  #status { margin-top: 8px; font-size: 14px; min-height: 22px; }
+  #status.err { color: var(--err); } #status.ok { color: var(--ok); }
+  .chunks { list-style: none; margin: 12px 0 0; padding: 0; max-height: 300px; overflow: auto;
+            border: 1px solid var(--line); border-radius: 8px; }
+  .chunks:empty { display: none; }
+  .chunks li { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; align-items: center;
+               padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .chunks li:last-child { border-bottom: 0; }
+  .chunks .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chunks .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chunks .s { font-size: 12px; white-space: nowrap; }
+  .s.done { color: var(--ok); } .s.error { color: var(--err); } .s.working { color: var(--accent); } .s.pending { color: var(--muted); }
+  .result { display: none; margin-top: 16px; padding: 14px; border-radius: 10px; background: var(--accent-soft); }
+  .result.show { display: block; }
+  .result audio { width: 100%; margin: 6px 0 10px; }
+  .result .info { font-size: 13px; color: var(--muted); }
+  .hidden { display: none !important; }
+  details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Qwen3-TTS → MP3 변환기</h1>
+    <p>문장을 붙여넣거나 문서(TXT·MD·DOCX·PDF)를 올리면 Qwen3-TTS로 읽어서 하나의 MP3 파일로 만들어 줍니다.</p>
+  </div>
+  <span id="modeBadge" class="badge">연결 방식 확인 중…</span>
+</header>
+
+<main>
+  <!-- 왼쪽: 텍스트 입력 & 생성 -->
+  <section>
+    <div class="card">
+      <h2><span class="step">1</span>텍스트 입력</h2>
+      <textarea id="text" placeholder="여기에 음성으로 만들 문장을 입력하거나 붙여넣으세요.&#10;&#10;예) 안녕하세요. Qwen3-TTS로 만든 음성 파일입니다."></textarea>
+      <div id="drop" class="drop" tabindex="0" role="button">
+        📄 문서를 여기로 끌어다 놓거나 클릭해서 선택하세요 <br><small>TXT · MD · SRT · CSV · DOCX · PDF</small>
+      </div>
+      <input id="file" type="file" class="hidden" accept=".txt,.md,.markdown,.srt,.csv,.docx,.pdf,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <div class="meta">
+        <span id="docName">직접 입력</span>
+        <span id="counter">0자 · 0개 구간</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">3</span>생성</h2>
+      <div class="actions">
+        <button id="btnGenerate" class="primary">🎙️ MP3 생성하기</button>
+        <button id="btnCancel" disabled>중지</button>
+        <button id="btnRetry" class="hidden">실패 구간 재시도</button>
+        <button id="btnPartial" class="hidden">성공 구간만 합치기</button>
+      </div>
+      <div class="progress"><div id="bar"></div></div>
+      <div id="status"></div>
+      <ul id="chunkList" class="chunks"></ul>
+      <div id="result" class="result">
+        <strong>✅ 완성된 MP3</strong>
+        <audio id="player" controls></audio>
+        <div class="inline">
+          <a id="download"><button class="primary">⬇️ MP3 다운로드</button></a>
+          <span id="resultInfo" class="info"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 오른쪽: 설정 -->
+  <section>
+    <div class="card">
+      <h2><span class="step">2</span>연결 · 음성 설정</h2>
+
+      <label for="backend">TTS 서버</label>
+      <select id="backend">
+        <option value="dashscope">Alibaba Cloud Model Studio (DashScope API)</option>
+        <option value="openai">직접 띄운 Qwen3-TTS 서버 (OpenAI 호환 /v1/audio/speech)</option>
+      </select>
+
+      <div id="dashscopeBox">
+        <label for="region">리전</label>
+        <select id="region">
+          <option value="intl">국제 (싱가포르) · dashscope-intl.aliyuncs.com</option>
+          <option value="cn">중국 (베이징) · dashscope.aliyuncs.com</option>
+        </select>
+      </div>
+
+      <div id="endpointBox" class="hidden">
+        <label for="endpoint">서버 주소</label>
+        <input id="endpoint" type="url" placeholder="http://localhost:8091/v1/audio/speech">
+        <div class="hint">vLLM-Omni 등으로 Qwen3-TTS를 직접 서빙할 때 사용합니다. 서버에서 CORS를 허용해야 합니다.</div>
+      </div>
+
+      <label for="apiKey">API 키</label>
+      <div class="inline">
+        <input id="apiKey" type="password" autocomplete="off" placeholder="sk-...">
+        <button id="toggleKey" class="small" type="button">보기</button>
+      </div>
+      <label class="check"><input id="rememberKey" type="checkbox"> 이 브라우저에 키 저장 (공용 PC에서는 끄세요)</label>
+      <div id="keyHint" class="hint"></div>
+
+      <label for="model">모델</label>
+      <input id="model" type="text" list="modelList">
+      <datalist id="modelList"></datalist>
+
+      <div class="row">
+        <div>
+          <label for="voice">목소리</label>
+          <input id="voice" type="text" list="voiceList">
+          <datalist id="voiceList"></datalist>
+        </div>
+        <div>
+          <label for="language">언어</label>
+          <select id="language">
+            <option value="Korean">한국어</option>
+            <option value="Auto">자동 감지</option>
+            <option value="English">영어</option>
+            <option value="Chinese">중국어</option>
+            <option value="Japanese">일본어</option>
+            <option value="German">독일어</option>
+            <option value="French">프랑스어</option>
+            <option value="Spanish">스페인어</option>
+            <option value="Italian">이탈리아어</option>
+            <option value="Portuguese">포르투갈어</option>
+            <option value="Russian">러시아어</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="instructBox">
+        <label for="instructions">말투 지시문 (instruct 모델용, 선택)</label>
+        <input id="instructions" type="text" placeholder="예) 차분하고 또렷한 뉴스 앵커 톤으로, 조금 천천히">
+      </div>
+
+      <details>
+        <summary>고급 설정</summary>
+        <div class="row">
+          <div>
+            <label for="chunkSize">구간당 최대 글자 수</label>
+            <input id="chunkSize" type="number" min="50" max="2000" step="10" value="300">
+          </div>
+          <div>
+            <label for="gap">구간 사이 쉼 (ms)</label>
+            <input id="gap" type="number" min="0" max="3000" step="50" value="250">
+          </div>
+        </div>
+        <div class="row3">
+          <div>
+            <label for="concurrency">동시 요청</label>
+            <select id="concurrency"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+          </div>
+          <div>
+            <label for="sampleRate">샘플레이트</label>
+            <select id="sampleRate">
+              <option value="24000" selected>24 kHz</option>
+              <option value="44100">44.1 kHz</option>
+              <option value="48000">48 kHz</option>
+            </select>
+          </div>
+          <div>
+            <label for="bitrate">비트레이트</label>
+            <select id="bitrate">
+              <option value="64">64 kbps</option>
+              <option value="96">96 kbps</option>
+              <option value="128" selected>128 kbps</option>
+              <option value="160">160 kbps</option>
+              <option value="192">192 kbps</option>
+              <option value="256">256 kbps</option>
+            </select>
+          </div>
+        </div>
+        <label class="check"><input id="splitPara" type="checkbox" checked> 문단이 바뀌면 새 구간으로 나누기</label>
+        <label class="check"><input id="normalize" type="checkbox" checked> 음량 자동 맞춤 (피크 정규화)</label>
+        <label for="filename">파일 이름</label>
+        <input id="filename" type="text" placeholder="비워 두면 자동으로 지정">
+        <div class="hint">긴 글은 문장 단위로 잘라서 차례로 합성한 뒤 하나의 MP3로 합칩니다. API가 글자 수 초과 오류를 내면 "구간당 최대 글자 수"를 줄이세요.</div>
+      </details>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+/* ───────────── 상수 ───────────── */
+const LIBS = {
+  lame: "https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js",
+  mammoth: "https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js",
+  pdf: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js",
+  pdfWorker: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js",
+};
+const DASHSCOPE_URL = {
+  intl: "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
+  cn: "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
+};
+const PRESETS = {
+  dashscope: {
+    models: ["qwen3-tts-flash", "qwen3-tts-instruct-flash"],
+    voices: [
+      ["Cherry", "여성 · 밝고 친근함"], ["Ethan", "남성 · 따뜻하고 활기참"], ["Jennifer", "여성 · 영화 같은 미국식"],
+      ["Ryan", "남성 · 리듬감 있는 연기톤"], ["Katerina", "여성 · 성숙하고 리드미컬"], ["Elias", "남성 · 강의/설명 톤"],
+      ["Nofish", "남성 · 캐주얼"], ["Dylan", "남성 · 베이징 방언"], ["Sunny", "여성 · 쓰촨 방언"],
+      ["Jada", "여성 · 상하이 방언"], ["Li", "남성 · 난징 방언"], ["Marcus", "남성 · 산시 방언"],
+      ["Roy", "남성 · 민난 방언"], ["Peter", "남성 · 톈진 방언"], ["Rocky", "남성 · 광둥어"],
+      ["Kiki", "여성 · 광둥어"], ["Eric", "남성 · 쓰촨 방언"],
+    ],
+    defaultVoice: "Cherry",
+  },
+  openai: {
+    models: ["Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"],
+    voices: [
+      ["Sohee", "여성 · 한국어 네이티브"], ["Vivian", "여성 · 중국어"], ["Serena", "여성 · 중국어"],
+      ["Uncle_Fu", "남성 · 중국어"], ["Dylan", "남성 · 베이징 방언"], ["Eric", "남성 · 쓰촨 방언"],
+      ["Ryan", "남성 · 영어"], ["Aiden", "남성 · 영어"], ["Ono_Anna", "여성 · 일본어"],
+    ],
+    defaultVoice: "Sohee",
+  },
+};
+const SETTINGS_KEY = "qwen3tts.settings.v1";
+const KEY_KEY = "qwen3tts.apikey.v1";
+const FIELDS = ["backend", "region", "endpoint", "model", "voice", "language", "instructions", "chunkSize",
+                "gap", "concurrency", "sampleRate", "bitrate", "splitPara", "normalize", "rememberKey"];
+
+/* ───────────── 상태 ───────────── */
+const $ = (id) => document.getElementById(id);
+const state = {
+  proxy: false, envKey: false, running: false, controller: null,
+  chunks: [],      // { text, status, samples, previewUrl, error }
+  docName: "", mp3Url: null, runSettings: null,
+};
+
+/* ───────────── 설정 저장/복원 ───────────── */
+function loadSettings() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"); } catch {}
+  for (const f of FIELDS) {
+    if (!(f in saved)) continue;
+    const el = $(f);
+    if (el.type === "checkbox") el.checked = !!saved[f]; else el.value = saved[f];
+  }
+  if ($("rememberKey").checked) $("apiKey").value = localStorage.getItem(KEY_KEY) || "";
+}
+function saveSettings() {
+  const out = {};
+  for (const f of FIELDS) { const el = $(f); out[f] = el.type === "checkbox" ? el.checked : el.value; }
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(out));
+    if ($("rememberKey").checked) localStorage.setItem(KEY_KEY, $("apiKey").value);
+    else localStorage.removeItem(KEY_KEY);
+  } catch {}
+}
+
+function applyBackendUI(resetDefaults) {
+  const b = $("backend").value, p = PRESETS[b];
+  $("dashscopeBox").classList.toggle("hidden", b !== "dashscope");
+  $("endpointBox").classList.toggle("hidden", b !== "openai");
+  $("modelList").innerHTML = p.models.map((m) => `<option value="${m}">`).join("");
+  $("voiceList").innerHTML = p.voices.map(([v, d]) => `<option value="${v}">${d}</option>`).join("");
+  if (resetDefaults || !$("model").value) $("model").value = p.models[0];
+  if (resetDefaults || !$("voice").value) $("voice").value = p.defaultVoice;
+  updateInstructUI();
+  updateKeyHint();
+}
+function updateInstructUI() {
+  const show = $("backend").value === "openai" || /instruct/i.test($("model").value);
+  $("instructBox").classList.toggle("hidden", !show);
+}
+function updateKeyHint() {
+  const h = $("keyHint");
+  if ($("backend").value === "openai") h.textContent = "직접 띄운 서버에 인증이 없다면 비워 두세요.";
+  else if (state.proxy && state.envKey) h.textContent = "server.py에 DASHSCOPE_API_KEY가 설정되어 있어 비워 둬도 됩니다.";
+  else h.innerHTML = 'Model Studio 콘솔에서 발급한 DashScope API 키를 넣으세요. 키는 이 브라우저와 Alibaba Cloud(또는 로컬 server.py) 외에는 전송되지 않습니다.';
+}
+
+/* ───────────── 프록시(server.py) 감지 ───────────── */
+async function detectProxy() {
+  const badge = $("modeBadge");
+  if (location.protocol.startsWith("http")) {
+    try {
+      const r = await fetch("api/health", { cache: "no-store" });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.app === "qwen3-tts") { state.proxy = true; state.envKey = !!j.env_key; }
+      }
+    } catch {}
+  }
+  badge.textContent = state.proxy ? "● 로컬 프록시(server.py) 연결됨" : "● 브라우저에서 직접 호출";
+  badge.classList.toggle("on", state.proxy);
+  badge.title = state.proxy ? "DashScope 호출이 server.py를 거쳐 CORS 문제 없이 처리됩니다."
+                            : "DashScope가 브라우저 직접 호출(CORS)을 막으면 server.py로 실행하세요.";
+  updateKeyHint();
+}
+
+/* ───────────── 텍스트 분할 ───────────── */
+function normalizeText(t) {
+  return t.replace(/\r\n?/g, "\n").replace(/[​﻿]/g, "").replace(/[ \t\f\v]+/g, " ")
+          .replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+const segmenter = (typeof Intl !== "undefined" && Intl.Segmenter) ? new Intl.Segmenter("ko", { granularity: "sentence" }) : null;
+function toSentences(p) {
+  if (segmenter) return Array.from(segmenter.segment(p), (s) => s.segment);
+  return p.match(/[^.!?。！？\n]+(?:[.!?。！？]+["'”’)\]]*|\n+|$)/g) || [p];
+}
+function hardSplit(s, max) {
+  const out = [];
+  while (s.length > max) {
+    const window = s.slice(0, max);
+    let cut = Math.max(window.lastIndexOf(", "), window.lastIndexOf("， "), window.lastIndexOf("、"));
+    if (cut < max * 0.4) cut = window.lastIndexOf(" ");
+    if (cut < max * 0.4) cut = max - 1;
+    out.push(s.slice(0, cut + 1).trim());
+    s = s.slice(cut + 1).trim();
+  }
+  if (s) out.push(s);
+  return out;
+}
+function splitText(text, max, byParagraph) {
+  text = normalizeText(text);
+  if (!text) return [];
+  const chunks = [];
+  let cur = "";
+  const flush = () => { if (cur.trim()) chunks.push(cur.trim()); cur = ""; };
+  for (const para of text.split(/\n\s*\n/)) {
+    const lines = para.split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
+    for (const raw of toSentences(lines)) {
+      const sentence = raw.replace(/\s*\n\s*/g, " ").trim();
+      if (!sentence) continue;
+      for (const piece of sentence.length > max ? hardSplit(sentence, max) : [sentence]) {
+        if (cur && cur.length + 1 + piece.length > max) flush();
+        cur = cur ? cur + " " + piece : piece;
+      }
+    }
+    if (byParagraph) flush(); else if (cur) cur += "\n";
+  }
+  flush();
+  return chunks;
+}
+
+function refreshCounter() {
+  const text = $("text").value;
+  const n = splitText(text, clampInt($("chunkSize").value, 50, 2000, 300), $("splitPara").checked).length;
+  $("counter").textContent = `${normalizeText(text).length.toLocaleString()}자 · ${n}개 구간`;
+}
+
+/* ───────────── 문서 읽기 ───────────── */
+const loadedScripts = {};
+function loadScript(src) {
+  if (!loadedScripts[src]) {
+    loadedScripts[src] = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src; s.async = true; s.crossOrigin = "anonymous";
+      s.onload = resolve;
+      s.onerror = () => { delete loadedScripts[src]; reject(new Error("라이브러리를 불러오지 못했습니다: " + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  return loadedScripts[src];
+}
+function decodeTextFile(buf) {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+  catch { return new TextDecoder("euc-kr").decode(buf); }   // 한글 윈도우(CP949) 문서 대응
+}
+function stripMarkup(name, text) {
+  if (/\.srt$/i.test(name)) {
+    return text.replace(/^\d+\s*$/gm, "").replace(/^\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->.*$/gm, "").replace(/<[^>]+>/g, "");
+  }
+  if (/\.(md|markdown)$/i.test(name)) {
+    return text.replace(/```[\s\S]*?```/g, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+               .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^#{1,6}\s+/gm, "")
+               .replace(/^\s*[-*+]\s+/gm, "").replace(/^\s*>\s?/gm, "").replace(/[*_`~]+/g, "");
+  }
+  return text;
+}
+async function readDocument(file) {
+  const name = file.name || "document";
+  const buf = await file.arrayBuffer();
+  if (/\.docx$/i.test(name)) {
+    await loadScript(LIBS.mammoth);
+    const r = await window.mammoth.extractRawText({ arrayBuffer: buf });
+    return r.value;
+  }
+  if (/\.pdf$/i.test(name) || file.type === "application/pdf") {
+    await loadScript(LIBS.pdf);
+    const pdfjs = window.pdfjsLib;
+    pdfjs.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      setStatus(`PDF 텍스트 추출 중… (${i}/${doc.numPages}쪽)`);
+      const content = await (await doc.getPage(i)).getTextContent();
+      pages.push(content.items.map((it) => it.str + (it.hasEOL ? "\n" : "")).join(""));
+    }
+    return pages.join("\n\n");
+  }
+  if (/\.doc$|\.hwp$/i.test(name)) throw new Error("DOC/HWP는 지원하지 않습니다. DOCX·PDF·TXT로 저장한 뒤 올려 주세요.");
+  return stripMarkup(name, decodeTextFile(buf));
+}
+async function handleFile(file) {
+  if (!file) return;
+  try {
+    setStatus(`"${file.name}" 읽는 중…`);
+    const text = normalizeText(await readDocument(file));
+    if (!text) throw new Error("문서에서 텍스트를 찾지 못했습니다. (스캔 이미지 PDF는 지원하지 않습니다)");
+    $("text").value = text;
+    state.docName = file.name.replace(/\.[^.]+$/, "");
+    $("docName").textContent = "📄 " + file.name;
+    refreshCounter();
+    setStatus(`"${file.name}"에서 ${text.length.toLocaleString()}자를 불러왔습니다.`, "ok");
+  } catch (e) {
+    setStatus(e.message || String(e), "err");
+  }
+}
+
+/* ───────────── TTS 호출 ───────────── */
+function base64ToBytes(b64) {
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+async function readError(res) {
+  const raw = await res.text().catch(() => "");
+  try { const j = JSON.parse(raw); return j.message || j.error?.message || j.detail || j.code || raw; }
+  catch { return raw.slice(0, 300) || res.statusText; }
+}
+async function synthDashScope(text, s, signal) {
+  const input = { text, voice: s.voice, language_type: s.language };
+  if (s.instructions && /instruct/i.test(s.model)) input.instructions = s.instructions;
+  const url = state.proxy ? `api/dashscope?region=${encodeURIComponent(s.region)}` : DASHSCOPE_URL[s.region];
+  const headers = { "Content-Type": "application/json" };
+  if (s.apiKey) headers.Authorization = "Bearer " + s.apiKey;
+  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify({ model: s.model, input }), signal });
+  if (!res.ok) throw httpError(res.status, await readError(res));
+  const j = await res.json();
+  const audio = j.output && j.output.audio;
+  if (!audio) throw new Error("응답에 오디오가 없습니다: " + JSON.stringify(j).slice(0, 200));
+  if (audio.data) return base64ToBytes(audio.data);
+  if (!audio.url) throw new Error("응답에 오디오 URL이 없습니다.");
+  const aurl = state.proxy ? "api/fetch?url=" + encodeURIComponent(audio.url) : audio.url;
+  const ares = await fetch(aurl, { signal });
+  if (!ares.ok) throw httpError(ares.status, "오디오 다운로드 실패: " + (await readError(ares)));
+  return ares.arrayBuffer();
+}
+async function synthOpenAI(text, s, signal) {
+  if (!s.endpoint) throw new Error("서버 주소를 입력하세요.");
+  const headers = { "Content-Type": "application/json" };
+  if (s.apiKey) headers.Authorization = "Bearer " + s.apiKey;
+  const body = { model: s.model, input: text, voice: s.voice, response_format: "wav" };
+  if (s.language && s.language !== "Auto") body.language = s.language;
+  if (s.instructions) body.instructions = s.instructions;
+  const res = await fetch(s.endpoint, { method: "POST", headers, body: JSON.stringify(body), signal });
+  if (!res.ok) throw httpError(res.status, await readError(res));
+  if ((res.headers.get("content-type") || "").includes("json")) throw new Error("오디오 대신 JSON이 반환됨: " + (await readError(res)));
+  return res.arrayBuffer();
+}
+function httpError(status, msg) {
+  const e = new Error(`HTTP ${status} · ${msg}`);
+  e.status = status;
+  e.fatal = status === 400 || status === 401 || status === 403 || status === 404;
+  return e;
+}
+function explainError(e) {
+  if (e.name === "TypeError" && /fetch|network|load/i.test(e.message)) {
+    return state.proxy ? "네트워크 오류: server.py 실행 상태와 인터넷 연결을 확인하세요."
+      : "네트워크/CORS 오류: 브라우저에서 API를 직접 호출할 수 없습니다. 같은 폴더의 server.py로 실행해 주세요 (python3 server.py).";
+  }
+  if (e.status === 401 || e.status === 403) return "인증 실패: API 키와 리전을 확인하세요. — " + e.message;
+  return e.message || String(e);
+}
+
+/* ───────────── 오디오 처리 ───────────── */
+async function decodeToMono(arrayBuffer, sampleRate) {
+  const ctx = new OfflineAudioContext(1, 1, sampleRate);   // 디코딩 시 sampleRate로 리샘플링됨
+  const buf = await ctx.decodeAudioData(arrayBuffer);
+  if (buf.numberOfChannels === 1) return buf.getChannelData(0).slice();
+  const out = new Float32Array(buf.length);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) out[i] += d[i] / buf.numberOfChannels;
+  }
+  return out;
+}
+function mergeSamples(list, sampleRate, gapMs, normalize) {
+  const gap = Math.round((sampleRate * gapMs) / 1000);
+  const total = list.reduce((a, s) => a + s.length, 0) + gap * Math.max(0, list.length - 1);
+  const out = new Float32Array(total);
+  let off = 0;
+  list.forEach((s, i) => { out.set(s, off); off += s.length + (i < list.length - 1 ? gap : 0); });
+  if (normalize) {
+    let peak = 0;
+    for (let i = 0; i < out.length; i++) { const a = Math.abs(out[i]); if (a > peak) peak = a; }
+    if (peak > 0.01) { const g = 0.95 / peak; for (let i = 0; i < out.length; i++) out[i] *= g; }
+  }
+  return out;
+}
+async function encodeMp3(samples, sampleRate, kbps, onProgress) {
+  await loadScript(LIBS.lame);
+  if (sampleRate < 32000) kbps = Math.min(kbps, 160);       // MPEG-2 규격 상한
+  const enc = new window.lamejs.Mp3Encoder(1, sampleRate, kbps);
+  const pcm = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  const BLOCK = 1152, parts = [];
+  for (let i = 0; i < pcm.length; i += BLOCK) {
+    const out = enc.encodeBuffer(pcm.subarray(i, i + BLOCK));
+    if (out.length) parts.push(new Uint8Array(out.buffer, out.byteOffset, out.length).slice());
+    if ((i / BLOCK) % 300 === 0) { onProgress(i / pcm.length); await new Promise((r) => setTimeout(r)); }
+  }
+  const end = enc.flush();
+  if (end.length) parts.push(new Uint8Array(end.buffer, end.byteOffset, end.length).slice());
+  onProgress(1);
+  return new Blob(parts, { type: "audio/mpeg" });
+}
+
+/* ───────────── UI 헬퍼 ───────────── */
+function clampInt(v, lo, hi, def) { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; }
+function setStatus(msg, kind) { const s = $("status"); s.textContent = msg; s.className = kind || ""; }
+function setProgress(r) { $("bar").style.width = (Math.max(0, Math.min(1, r)) * 100).toFixed(1) + "%"; }
+function escapeHtml(s) { return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+const STATUS_LABEL = { pending: "대기", working: "합성 중…", done: "완료", error: "실패" };
+
+function renderChunks() {
+  $("chunkList").innerHTML = state.chunks.map((c, i) => `
+    <li data-i="${i}">
+      <span class="n">${i + 1}</span>
+      <span class="t" title="${escapeHtml(c.error ? c.error + "\n\n" + c.text : c.text)}">${escapeHtml(c.text)}</span>
+      <span class="s ${c.status}">${c.previewUrl ? `<button class="small" data-play="${i}">▶</button> ` : ""}${STATUS_LABEL[c.status]}</span>
+    </li>`).join("");
+}
+function updateChunk(i) {
+  const li = $("chunkList").querySelector(`li[data-i="${i}"]`);
+  if (!li) return renderChunks();
+  const c = state.chunks[i], s = li.querySelector(".s");
+  s.className = "s " + c.status;
+  s.innerHTML = (c.previewUrl ? `<button class="small" data-play="${i}">▶</button> ` : "") + STATUS_LABEL[c.status];
+  li.querySelector(".t").title = c.error ? c.error + "\n\n" + c.text : c.text;
+}
+let previewAudio = null;
+$("chunkList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-play]");
+  if (!b) return;
+  if (previewAudio) previewAudio.pause();
+  previewAudio = new Audio(state.chunks[+b.dataset.play].previewUrl);
+  previewAudio.play();
+});
+function setRunning(on) {
+  state.running = on;
+  $("btnGenerate").disabled = on; $("btnCancel").disabled = !on;
+  for (const id of ["btnRetry", "btnPartial"]) $(id).disabled = on;
+}
+function collectSettings() {
+  return {
+    backend: $("backend").value, region: $("region").value, endpoint: $("endpoint").value.trim(),
+    apiKey: $("apiKey").value.trim(), model: $("model").value.trim(), voice: $("voice").value.trim(),
+    language: $("language").value, instructions: $("instructions").value.trim(),
+    gap: clampInt($("gap").value, 0, 3000, 250), concurrency: clampInt($("concurrency").value, 1, 4, 2),
+    sampleRate: clampInt($("sampleRate").value, 8000, 48000, 24000), bitrate: clampInt($("bitrate").value, 32, 320, 128),
+    normalize: $("normalize").checked,
+  };
+}
+function revokeAll() {
+  for (const c of state.chunks) if (c.previewUrl) URL.revokeObjectURL(c.previewUrl);
+  if (state.mp3Url) URL.revokeObjectURL(state.mp3Url);
+  state.mp3Url = null;
+}
+
+/* ───────────── 메인 흐름 ───────────── */
+async function generate() {
+  const text = $("text").value;
+  const s = collectSettings();
+  const chunks = splitText(text, clampInt($("chunkSize").value, 50, 2000, 300), $("splitPara").checked);
+  if (!chunks.length) return setStatus("음성으로 만들 텍스트를 입력하세요.", "err");
+  if (!s.model || !s.voice) return setStatus("모델과 목소리를 입력하세요.", "err");
+  if (s.backend === "dashscope" && !s.apiKey && !(state.proxy && state.envKey))
+    return setStatus("DashScope API 키를 입력하세요.", "err");
+  saveSettings();
+  revokeAll();
+  $("result").classList.remove("show");
+  state.runSettings = s;
+  state.chunks = chunks.map((t) => ({ text: t, status: "pending", samples: null, previewUrl: null, error: null }));
+  renderChunks();
+  await runSynthesis();
+}
+
+async function runSynthesis() {
+  const s = state.runSettings;
+  const todo = state.chunks.map((c, i) => i).filter((i) => state.chunks[i].status !== "done");
+  state.controller = new AbortController();
+  const signal = state.controller.signal;
+  setRunning(true);
+  $("btnRetry").classList.add("hidden"); $("btnPartial").classList.add("hidden");
+  const synth = s.backend === "openai" ? synthOpenAI : synthDashScope;
+  const total = state.chunks.length;
+  const doneCount = () => state.chunks.filter((c) => c.status === "done").length;
+  const report = () => { setProgress((doneCount() / total) * 0.9); setStatus(`음성 합성 중… ${doneCount()} / ${total} 구간`); };
+  report();
+  let fatal = null;
+
+  async function work(i) {
+    const c = state.chunks[i];
+    c.status = "working"; c.error = null; updateChunk(i);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const bytes = await synth(c.text, s, signal);
+        c.previewUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+        c.samples = await decodeToMono(bytes, s.sampleRate);
+        c.status = "done";
+        break;
+      } catch (e) {
+        if (signal.aborted) { c.status = "pending"; break; }
+        const retryable = !e.fatal && attempt < 2;
+        if (!retryable) {
+          c.status = "error"; c.error = explainError(e);
+          if (e.fatal || (e.name === "TypeError" && !state.proxy)) fatal = c.error;
+          break;
+        }
+        const wait = e.status === 429 ? 4000 * (attempt + 1) : 1500 * (attempt + 1);
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+    updateChunk(i); report();
+  }
+
+  const queue = todo.slice();
+  const workers = Array.from({ length: Math.min(s.concurrency, queue.length) }, async () => {
+    while (queue.length && !signal.aborted && !fatal) await work(queue.shift());
+  });
+  await Promise.all(workers);
+  setRunning(false);
+
+  if (signal.aborted) { setProgress(0); return setStatus("중지했습니다. 다시 생성하면 처음부터 시작합니다."); }
+  const failed = state.chunks.filter((c) => c.status !== "done").length;
+  if (fatal) { setStatus(fatal, "err"); }
+  if (failed) {
+    if (!fatal) setStatus(`${failed}개 구간이 실패했습니다. 목록에서 실패 사유를 확인하고 재시도하세요.`, "err");
+    $("btnRetry").classList.remove("hidden");
+    if (failed < total) $("btnPartial").classList.remove("hidden");
+    return;
+  }
+  await buildMp3(state.chunks);
+}
+
+async function buildMp3(chunks) {
+  const s = state.runSettings;
+  const ok = chunks.filter((c) => c.status === "done" && c.samples);
+  if (!ok.length) return setStatus("합칠 오디오가 없습니다.", "err");
+  setRunning(true);
+  $("btnCancel").disabled = true;
+  try {
+    setStatus("오디오를 합치는 중…");
+    const merged = mergeSamples(ok.map((c) => c.samples), s.sampleRate, s.gap, s.normalize);
+    setStatus("MP3로 인코딩하는 중…");
+    const blob = await encodeMp3(merged, s.sampleRate, s.bitrate, (r) => setProgress(0.9 + r * 0.1));
+    if (state.mp3Url) URL.revokeObjectURL(state.mp3Url);
+    state.mp3Url = URL.createObjectURL(blob);
+    const name = makeFileName();
+    $("player").src = state.mp3Url;
+    $("download").href = state.mp3Url;
+    $("download").download = name;
+    const sec = merged.length / s.sampleRate;
+    $("resultInfo").textContent = `${name} · ${formatDuration(sec)} · ${(blob.size / 1048576).toFixed(2)} MB` +
+      (ok.length < chunks.length ? ` · ${chunks.length - ok.length}개 구간 제외됨` : "");
+    $("result").classList.add("show");
+    setProgress(1);
+    setStatus("완료! 아래에서 듣거나 MP3로 내려받으세요.", "ok");
+    $("btnRetry").classList.add("hidden"); $("btnPartial").classList.add("hidden");
+  } catch (e) {
+    setStatus("MP3 생성 실패: " + (e.message || e), "err");
+  } finally {
+    setRunning(false);
+  }
+}
+
+function makeFileName() {
+  let base = $("filename").value.trim() || state.docName;
+  if (!base) base = normalizeText($("text").value).slice(0, 24);
+  base = base.replace(/[\\/:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, "_").replace(/^_+|_+$/g, "") || "qwen3-tts";
+  const d = new Date(), pad = (n) => String(n).padStart(2, "0");
+  return `${base}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.mp3`;
+}
+function formatDuration(sec) {
+  const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+  return m ? `${m}분 ${s}초` : `${s}초`;
+}
+
+/* ───────────── 이벤트 연결 ───────────── */
+$("btnGenerate").addEventListener("click", generate);
+$("btnCancel").addEventListener("click", () => state.controller && state.controller.abort());
+$("btnRetry").addEventListener("click", () => {
+  state.chunks.forEach((c, i) => { if (c.status === "error") { c.status = "pending"; c.error = null; updateChunk(i); } });
+  state.runSettings = { ...state.runSettings, apiKey: $("apiKey").value.trim() };
+  runSynthesis();
+});
+$("btnPartial").addEventListener("click", () => buildMp3(state.chunks));
+$("backend").addEventListener("change", () => { applyBackendUI(true); saveSettings(); });
+$("model").addEventListener("input", updateInstructUI);
+$("toggleKey").addEventListener("click", () => {
+  const k = $("apiKey"); const show = k.type === "password";
+  k.type = show ? "text" : "password"; $("toggleKey").textContent = show ? "숨기기" : "보기";
+});
+for (const f of FIELDS) $(f).addEventListener("change", saveSettings);
+$("apiKey").addEventListener("change", saveSettings);
+for (const id of ["text", "chunkSize", "splitPara"]) $(id).addEventListener("input", refreshCounter);
+$("text").addEventListener("input", () => {
+  if (!$("text").value.trim()) { state.docName = ""; $("docName").textContent = "직접 입력"; }
+});
+
+const drop = $("drop");
+drop.addEventListener("click", () => $("file").click());
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+$("file").addEventListener("change", (e) => { handleFile(e.target.files[0]); e.target.value = ""; });
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => handleFile(e.dataTransfer.files[0]));
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => { if (!drop.contains(e.target)) { e.preventDefault(); handleFile(e.dataTransfer.files[0]); } });
+
+loadSettings();
+applyBackendUI(false);
+refreshCounter();
+detectProxy();
+</script>
+</body>
+</html>
